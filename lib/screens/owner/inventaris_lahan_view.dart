@@ -1,41 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:saa_asset_management_frontend/core/theme.dart';
+import 'package:saa_asset_management_frontend/models/inventaris.dart';
+import 'package:saa_asset_management_frontend/models/lahan.dart';
+import 'package:saa_asset_management_frontend/services/inventaris_service.dart';
+import 'package:saa_asset_management_frontend/widgets/filter_laporan.dart';
 
 class InventarisLahanView extends StatefulWidget {
-  const InventarisLahanView({super.key});
+  final Lahan lahan;
+
+  const InventarisLahanView({super.key, required this.lahan});
 
   @override
   State<InventarisLahanView> createState() => _InventarisLahanViewState();
 }
 
 class _InventarisLahanViewState extends State<InventarisLahanView> {
-  int _selectedFilterIndex = 0; 
+  int _selectedFilterIndex = 0;
+  String? _kategori;
+  late Future<List<ItemInventaris>> _futureInventaris;
 
-  final List<Map<String, dynamic>> dummyMaterial = [
-    {
-      'nama_item': 'Pupuk NPK Mutiara',
-      'kategori': 'Pupuk',
-      'sisa_stok': '120',
-      'satuan': 'Karung',
-      'riwayat': [
-        {'tanggal': '07-08-2005', 'jenis': 'Barang Masuk', 'ket': 'Toko Tani Makmur', 'nilai': '+100 Karung'},
-        {'tanggal': '05-08-2005', 'jenis': 'Pemakaian Lapangan', 'ket': 'Pemupukan Susulan', 'nilai': '-10 Karung'},
-      ]
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _futureInventaris = InventarisService.fetchInventaris(widget.lahan.id);
+  }
 
-  final List<Map<String, dynamic>> dummyMesin = [
-    {
-      'nama_item': 'Traktor Kubota L3200',
-      'kategori': 'Kendaraan',
-      'status': 'Baik',
-      'update_terakhir': '27-08-2005',
-      'inspeksi': [
-        {'tanggal': '17-08-2005', 'kondisi': 'Baik', 'pic': 'Yanto Siregar', 'catatan': 'Mesin hidup normal, oli cukup.'},
-        {'tanggal': '26-08-2005', 'kondisi': 'Rusak Ringan', 'pic': 'Yanto Siregar', 'catatan': 'Busi kotor, sudah dibersihkan mekanik.'},
-      ]
-    },
-  ];
+  void _muatUlang() {
+    setState(() {
+      _futureInventaris = InventarisService.fetchInventaris(widget.lahan.id);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,36 +41,65 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
         children: [
           Text('Inventaris Lahan', style: AppTextStyles.heading3Bold),
           const SizedBox(height: 4),
-          Text('Sektor Barat Malang', style: AppTextStyles.subHeading),
+          Text(widget.lahan.namaLahan, style: AppTextStyles.subHeading),
           const SizedBox(height: 24),
           
-          Row(
-            children: [
-              _buildFilterGroup(),
-              const SizedBox(width: 16),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: Colors.grey.shade400),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    Text('Kategori', style: TextStyle(color: Colors.grey.shade600)),
-                    const SizedBox(width: 32),
-                    Icon(Icons.keyboard_arrow_down, color: Colors.grey.shade600),
-                  ],
-                ),
-              )
-            ],
-          ),
-          const SizedBox(height: 24),
-
           Expanded(
-            child: _selectedFilterIndex == 0 
-                ? _buildTabelMaterial() 
-                : _buildTabelMesin(),
+            child: FutureBuilder<List<ItemInventaris>>(
+              future: _futureInventaris,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Gagal memuat inventaris', style: AppTextStyles.bodyBold),
+                        const SizedBox(height: 8),
+                        Text('${snapshot.error}', style: AppTextStyles.body.copyWith(fontSize: 12)),
+                        const SizedBox(height: 16),
+                        ElevatedButton(onPressed: _muatUlang, child: const Text('Coba lagi')),
+                      ],
+                    ),
+                  );
+                }
+
+                final semua = snapshot.data ?? [];
+                final sesuaiTipe = semua.where((i) => _selectedFilterIndex == 0 ? i.isMaterial : i.isAset).toList();
+                final tampil = sesuaiTipe.where((i) => cocokPilihan(_kategori, i.kategori)).toList();
+
+                return Column(
+                  children: [
+                    Row(
+                      children: [
+                        _buildFilterGroup(),
+                        const SizedBox(width: 16),
+                        FilterDropdown(
+                          label: 'Kategori',
+                          pilihan: pilihanUnik(sesuaiTipe.map((i) => i.kategori)),
+                          nilai: _kategori,
+                          onChanged: (v) => setState(() => _kategori = v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+
+                    Expanded(
+                      child: tampil.isEmpty
+                          ? Center(
+                              child: Text(
+                                sesuaiTipe.isEmpty ? 'Belum ada inventaris untuk lahan ini' : 'Tidak ada item di kategori ini',
+                                style: AppTextStyles.body,
+                              ),
+                            )
+                          : (_selectedFilterIndex == 0 ? _buildTabelMaterial(tampil) : _buildTabelMesin(tampil)),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -95,7 +118,10 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
         children: List.generate(filters.length, (index) {
           final isActive = _selectedFilterIndex == index;
           return InkWell(
-            onTap: () => setState(() => _selectedFilterIndex = index),
+            onTap: () => setState(() {
+              _selectedFilterIndex = index;
+              _kategori = null; // kategori material dan aset berbeda
+            }),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
@@ -120,16 +146,16 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
     );
   }
 
-  Widget _buildTabelMaterial() {
+  Widget _buildTabelMaterial(List<ItemInventaris> daftar) {
     return Column(
       children: [
         _buildTableHeader(['Nama Item', 'Kategori', 'Sisa Stok Terakhir', 'Satuan']),
         Expanded(
           child: ListView.builder(
-            itemCount: dummyMaterial.length,
+            itemCount: daftar.length,
             itemBuilder: (context, index) {
-              final data = dummyMaterial[index];
-              final isLast = index == dummyMaterial.length - 1;
+              final data = daftar[index];
+              final isLast = index == daftar.length - 1;
               return InkWell(
                 onTap: () => _openSideDrawerMaterial(context, data),
                 child: Container(
@@ -145,10 +171,10 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
                   ),
                   child: Row(
                     children: [
-                      Expanded(flex: 2, child: Text(data['nama_item'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                      Expanded(flex: 2, child: Text(data['kategori'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                      Expanded(flex: 2, child: Text(data['sisa_stok'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                      Expanded(flex: 2, child: Text(data['satuan'], style: AppTextStyles.body.copyWith(fontSize: 14))),
+                      Expanded(flex: 2, child: Text(data.nama, style: AppTextStyles.body.copyWith(fontSize: 14))),
+                      Expanded(flex: 2, child: Text(data.kategori, style: AppTextStyles.body.copyWith(fontSize: 14))),
+                      Expanded(flex: 2, child: Text(data.stokTampil, style: AppTextStyles.body.copyWith(fontSize: 14))),
+                      Expanded(flex: 2, child: Text(data.satuan.isEmpty ? '-' : data.satuan, style: AppTextStyles.body.copyWith(fontSize: 14))),
                       Icon(Icons.keyboard_arrow_right, color: Colors.grey.shade600),
                     ],
                   ),
@@ -161,7 +187,7 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
     );
   }
 
-  void _openSideDrawerMaterial(BuildContext context, Map<String, dynamic> data) {
+  void _openSideDrawerMaterial(BuildContext context, ItemInventaris data) {
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
@@ -192,9 +218,9 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
                       children: [
                         Text('Detil Material', style: AppTextStyles.bodyBold.copyWith(color: Colors.white, fontSize: 18)),
                         const SizedBox(height: 24),
-                        Text(data['nama_item'], style: AppTextStyles.bodyBold.copyWith(color: Colors.white, fontSize: 16)),
+                        Text(data.nama, style: AppTextStyles.bodyBold.copyWith(color: Colors.white, fontSize: 16)),
                         const SizedBox(height: 8),
-                        Text('Sisa Stok Saat Ini:\n${data['sisa_stok']} ${data['satuan']}', 
+                        Text('Sisa Stok Saat Ini:\n${data.stokTampil} ${data.satuan}', 
                             textAlign: TextAlign.center, style: AppTextStyles.body.copyWith(color: Colors.white)),
                       ],
                     ),
@@ -202,7 +228,7 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
                   const SizedBox(height: 32),
                   Center(child: Text('Riwayat Mutasi Stok', style: AppTextStyles.bodyBold.copyWith(color: Colors.white, fontSize: 16))),
                   const SizedBox(height: 24),
-                  ...((data['riwayat'] as List).map((riwayat) {
+                  ...(data.riwayat.map((riwayat) {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 24),
                       child: Row(
@@ -212,13 +238,13 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(riwayat['tanggal'], style: AppTextStyles.bodyBold.copyWith(color: Colors.white)),
-                                Text(riwayat['jenis'], style: AppTextStyles.bodyBold.copyWith(color: Colors.white)),
-                                Text(riwayat['ket'], style: AppTextStyles.body.copyWith(color: Colors.white70, fontSize: 12)),
+                                Text(ItemInventaris.formatTanggal(riwayat.tanggal), style: AppTextStyles.bodyBold.copyWith(color: Colors.white)),
+                                Text(riwayat.jenis, style: AppTextStyles.bodyBold.copyWith(color: Colors.white)),
+                                Text(riwayat.keterangan, style: AppTextStyles.body.copyWith(color: Colors.white70, fontSize: 12)),
                               ],
                             ),
                           ),
-                          Text(riwayat['nilai'], style: AppTextStyles.body.copyWith(color: Colors.white)),
+                          Text('${riwayat.masuk ? '+' : '-'}${ItemInventaris.formatAngka(riwayat.jumlah)} ${data.satuan}', style: AppTextStyles.body.copyWith(color: Colors.white)),
                         ],
                       ),
                     );
@@ -238,16 +264,16 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
     );
   }
 
-  Widget _buildTabelMesin() {
+  Widget _buildTabelMesin(List<ItemInventaris> daftar) {
     return Column(
       children: [
         _buildTableHeader(['Nama Item', 'Kategori', 'Status Saat Ini', 'Update Terakhir']),
         Expanded(
           child: ListView.builder(
-            itemCount: dummyMesin.length,
+            itemCount: daftar.length,
             itemBuilder: (context, index) {
-              final data = dummyMesin[index];
-              final isLast = index == dummyMesin.length - 1;
+              final data = daftar[index];
+              final isLast = index == daftar.length - 1;
               return ExpandableMesinRow(data: data, isLast: isLast);
             },
           ),
@@ -275,7 +301,7 @@ class _InventarisLahanViewState extends State<InventarisLahanView> {
 }
 
 class ExpandableMesinRow extends StatefulWidget {
-  final Map<String, dynamic> data;
+  final ItemInventaris data;
   final bool isLast;
 
   const ExpandableMesinRow({super.key, required this.data, this.isLast = false});
@@ -289,7 +315,7 @@ class _ExpandableMesinRowState extends State<ExpandableMesinRow> {
 
   @override
   Widget build(BuildContext context) {
-    final List<dynamic> inspeksi = widget.data['inspeksi'] ?? [];
+    final List<InspeksiAlat> inspeksi = widget.data.inspeksi;
 
     return Container(
       decoration: BoxDecoration(
@@ -309,10 +335,10 @@ class _ExpandableMesinRowState extends State<ExpandableMesinRow> {
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
               child: Row(
                 children: [
-                  Expanded(flex: 2, child: Text(widget.data['nama_item'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                  Expanded(flex: 2, child: Text(widget.data['kategori'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                  Expanded(flex: 2, child: Text(widget.data['status'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                  Expanded(flex: 2, child: Text(widget.data['update_terakhir'], style: AppTextStyles.body.copyWith(fontSize: 14))),
+                  Expanded(flex: 2, child: Text(widget.data.nama, style: AppTextStyles.body.copyWith(fontSize: 14))),
+                  Expanded(flex: 2, child: Text(widget.data.kategori, style: AppTextStyles.body.copyWith(fontSize: 14))),
+                  Expanded(flex: 2, child: Text(widget.data.statusSaatIni, style: AppTextStyles.body.copyWith(fontSize: 14))),
+                  Expanded(flex: 2, child: Text(ItemInventaris.formatTanggal(widget.data.updateTerakhir), style: AppTextStyles.body.copyWith(fontSize: 14))),
                   Icon(_isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down, color: Colors.grey.shade600),
                 ],
               ),
@@ -334,7 +360,6 @@ class _ExpandableMesinRowState extends State<ExpandableMesinRow> {
                     children: [
                       Expanded(flex: 2, child: Text('Tanggal Inspeksi', style: AppTextStyles.bodyBold.copyWith(fontSize: 14))),
                       Expanded(flex: 2, child: Text('Status Kondisi', style: AppTextStyles.bodyBold.copyWith(fontSize: 14))),
-                      Expanded(flex: 2, child: Text('Penanggungjawab', style: AppTextStyles.bodyBold.copyWith(fontSize: 14))),
                       Expanded(flex: 3, child: Text('Catatan / Temuan Fisik', style: AppTextStyles.bodyBold.copyWith(fontSize: 14))),
                     ],
                   ),
@@ -347,10 +372,9 @@ class _ExpandableMesinRowState extends State<ExpandableMesinRow> {
                       padding: const EdgeInsets.only(bottom: 16.0),
                       child: Row(
                         children: [
-                          Expanded(flex: 2, child: Text(item['tanggal'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                          Expanded(flex: 2, child: Text(item['kondisi'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                          Expanded(flex: 2, child: Text(item['pic'], style: AppTextStyles.body.copyWith(fontSize: 14))),
-                          Expanded(flex: 3, child: Text(item['catatan'], style: AppTextStyles.body.copyWith(fontSize: 14))),
+                          Expanded(flex: 2, child: Text(ItemInventaris.formatTanggal(item.tanggal), style: AppTextStyles.body.copyWith(fontSize: 14))),
+                          Expanded(flex: 2, child: Text(item.kondisi, style: AppTextStyles.body.copyWith(fontSize: 14))),
+                          Expanded(flex: 3, child: Text(item.catatan, style: AppTextStyles.body.copyWith(fontSize: 14))),
                         ],
                       ),
                     );

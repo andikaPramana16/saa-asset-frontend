@@ -3,57 +3,77 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:saa_asset_management_frontend/core/theme.dart';
+import 'package:saa_asset_management_frontend/models/tim_lapangan.dart';
+import 'package:saa_asset_management_frontend/services/tim_lapangan_service.dart';
 
-class DaftarTimLapanganView extends StatelessWidget {
+class DaftarTimLapanganView extends StatefulWidget {
   const DaftarTimLapanganView({super.key});
 
-  final List<Map<String, dynamic>> dummyPegawai = const [
-    {
-      'name': 'Yanto Siregar',
-      'totalLahan': '3',
-      'status' : 'Aktif',
-      'image': 'assets/images/pegawai_dummy.png',
-      // modal data
-      'email': 'yantosiregar@email.com',
-      'kontak': '0812-3456-7890',
-      'nik': '357000111222333',
-      'lahan_dikelola': ['Lahan Sumbermulyo', 'Lahan Sukamakmur', 'Lahan Sukasuka' ], 
-    },
-    {
-      'name': 'Yono Sialagan',
-      'totalLahan': '1',
-      'status' : 'Aktif 2 menit yang lalu',
-      'image': 'assets/images/pegawai_dummy.png',
-      // modal data
-      'email': 'yantosiregar@email.com',
-      'kontak': '0812-3456-7890',
-      'nik': '357000111222333',
-      'lahan_dikelola': ['Lahan Sumbermulyo'], 
-    },
-  ];
+  @override
+  State<DaftarTimLapanganView> createState() => _DaftarTimLapanganViewState();
+}
+
+class _DaftarTimLapanganViewState extends State<DaftarTimLapanganView> {
+  late Future<List<TimLapangan>> _futureTim;
+
+  @override
+  void initState() {
+    super.initState();
+    _futureTim = TimLapanganService.fetchTimLapangan();
+  }
+
+  void _muatUlang() {
+    setState(() {
+      _futureTim = TimLapanganService.fetchTimLapangan();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppColors.whiteGreen, 
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.only(left: 32, right: 32, bottom: 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GridView.builder(
+      color: AppColors.whiteGreen,
+      child: FutureBuilder<List<TimLapangan>>(
+        future: _futureTim,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Gagal memuat data tim lapangan', style: AppTextStyles.bodyBold),
+                  const SizedBox(height: 8),
+                  Text('${snapshot.error}', style: AppTextStyles.body.copyWith(fontSize: 12)),
+                  const SizedBox(height: 16),
+                  ElevatedButton(onPressed: _muatUlang, child: const Text('Coba lagi')),
+                ],
+              ),
+            );
+          }
+
+          final daftarTim = snapshot.data ?? [];
+          if (daftarTim.isEmpty) {
+            return Center(child: Text('Belum ada data tim lapangan', style: AppTextStyles.body));
+          }
+
+          return SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 32, right: 32, bottom: 32),
+              child: GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: dummyPegawai.length,
+                itemCount: daftarTim.length,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4, 
-                  crossAxisSpacing: 24, 
-                  mainAxisSpacing: 24, 
-                  childAspectRatio: 1, 
+                  crossAxisCount: 4,
+                  crossAxisSpacing: 24,
+                  mainAxisSpacing: 24,
+                  childAspectRatio: 1,
                 ),
                 itemBuilder: (context, index) {
-                  final data = dummyPegawai[index];
+                  final data = daftarTim[index];
                   return InkWell(
                     onTap: () => _showDetailModal(context, data),
                     borderRadius: BorderRadius.circular(16),
@@ -61,15 +81,15 @@ class DaftarTimLapanganView extends StatelessWidget {
                   );
                 },
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildPJCard(Map<String, dynamic> data) {
-    bool isActive = data['status'] == 'Aktif';
+  Widget _buildPJCard(TimLapangan data) {
+    final isActive = data.aktif;
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
@@ -82,7 +102,7 @@ class DaftarTimLapanganView extends StatelessWidget {
               color: AppColors.darkgreen, 
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Image.asset(data['image'] ?? 'assets/images/pegawai_dummy.png'),
+            child: Image.asset(data.gambar),
           ),
         
           Positioned(
@@ -97,14 +117,14 @@ class DaftarTimLapanganView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    data['name'],
+                    data.nama,
                     style: AppTextStyles.bodyBold.copyWith(fontSize: 14),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 12),
                   Text( 
-                    'Total lahan dikelola : ${data['totalLahan']}',
+                    'Total lahan dikelola : ${data.totalLahan}',
                     style: AppTextStyles.body.copyWith(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 12),
@@ -115,7 +135,7 @@ class DaftarTimLapanganView extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      data['status'],
+                      data.status,
                       style: AppTextStyles.body.copyWith(fontSize: 10, color: AppColors.darkgreen),
                     ),
                   )
@@ -128,7 +148,7 @@ class DaftarTimLapanganView extends StatelessWidget {
     );
   }
 
-  void _showDetailModal(BuildContext context, Map<String, dynamic> data) {
+  void _showDetailModal(BuildContext context, TimLapangan data) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.4), 
@@ -145,7 +165,7 @@ class DaftarTimLapanganView extends StatelessWidget {
     );
   }
 
-  Widget _buildModalContent(BuildContext context, Map<String, dynamic> data) {
+  Widget _buildModalContent(BuildContext context, TimLapangan data) {
     return Container(
       width: 400,
       decoration: BoxDecoration(
@@ -190,7 +210,7 @@ class DaftarTimLapanganView extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min, 
               children: [
-                Text(data['name'], style: AppTextStyles.heading2.copyWith(fontSize: 16)),
+                Text(data.nama, style: AppTextStyles.heading2.copyWith(fontSize: 16)),
                 const SizedBox(height: 24),
                 
                 Table(
@@ -199,9 +219,9 @@ class DaftarTimLapanganView extends StatelessWidget {
                     1: FlexColumnWidth(),
                   },
                   children: [
-                    _buildTableRow('Email', data['email'] ?? '-'),
-                    _buildTableRow('Nomor Kontak', data['kontak'] ?? '-'),
-                    _buildTableRow('NIK', data['nik'] ?? '-'),
+                    _buildTableRow('Email', data.emailTampil),
+                    _buildTableRow('Nomor Kontak', data.kontakTampil),
+                    _buildTableRow('NIK', data.nikTampil),
                   ],
                 ),
                 
@@ -209,21 +229,24 @@ class DaftarTimLapanganView extends StatelessWidget {
                 Text('Lahan Yang di Kelola', style: AppTextStyles.bodyBold.copyWith(fontSize: 13)),
                 const SizedBox(height: 12),
                 
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: (data['lahan_dikelola'] as List<String>? ?? []).map((lahan) {
-                    return Container(
-                      width: 150, 
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.darkgreen,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Center(child: Text(lahan, style: const TextStyle(color: Colors.white, fontSize: 12))),
-                    );
-                  }).toList(),
-                ),
+                if (data.lahanDikelola.isEmpty)
+                  Text('Belum mengelola lahan', style: AppTextStyles.body.copyWith(fontSize: 12, color: Colors.grey.shade700))
+                else
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: data.lahanDikelola.map((lahan) {
+                      return Container(
+                        width: 150,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.darkgreen,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Center(child: Text(lahan, style: const TextStyle(color: Colors.white, fontSize: 12))),
+                      );
+                    }).toList(),
+                  ),
               ],
             ),
           ),
@@ -239,7 +262,7 @@ class DaftarTimLapanganView extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: AppColors.khaki, 
                   image: DecorationImage(
-                    image: AssetImage(data['image'] ?? 'assets/images/pegawai_dummy.png'),
+                    image: AssetImage(data.gambar),
                     fit: BoxFit.cover,
                   ),
                 ),

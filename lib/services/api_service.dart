@@ -16,6 +16,32 @@ class ApiService {
     return 'http://localhost:1234';
   }
 
+  /// Kirim data JSON. Kalau server menolak, pesannya (field "message" dan "error")
+  /// dilempar sebagai Exception supaya bisa ditampilkan ke pengguna.
+  static Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) async {
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl$path'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 10));
+
+    Map<String, dynamic> hasil = {};
+    try {
+      hasil = jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      // respons bukan JSON; pakai pesan bawaan di bawah
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final pesan = hasil['message'] ?? 'POST $path gagal (${response.statusCode})';
+      final rinci = hasil['error'];
+      throw Exception(rinci == null ? '$pesan' : '$pesan: $rinci');
+    }
+    return hasil;
+  }
+
   static Future<List<Map<String, dynamic>>> getList(String path) async {
     final response = await http
         .get(Uri.parse('$baseUrl$path'))

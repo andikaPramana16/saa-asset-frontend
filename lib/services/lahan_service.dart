@@ -12,7 +12,7 @@ class LahanService {
     ]);
 
     final users = results[1].map(User.fromJson);
-    final namaUser = {for (final u in users) u.idUser: u.namaUser};
+    final namaUser = {for (final u in users) u.idUser: u.namaTampil};
 
     final kondisiTerbaru = _kondisiTerbaruPerLahan(results[2]);
 
@@ -21,7 +21,7 @@ class LahanService {
       return Lahan.fromJson(
         json,
         namaPenanggungJawab: (nama == null || nama.isEmpty) ? null : nama,
-        kondisi: kondisiTerbaru[json['Id']],
+        kondisi: kondisiTerbaru[json['IdLahan'] ?? json['Id']],
       );
     }).toList();
   }

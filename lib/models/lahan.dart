@@ -17,6 +17,9 @@ class Komoditas {
 
 class Lahan {
   final int id;
+
+  /// Id baris investor detail (/investordetail), bukan id user.
+  final int idInvestor;
   final int idPenanggungJawab;
   final String namaLahan;
   final String alamat;
@@ -35,6 +38,7 @@ class Lahan {
 
   const Lahan({
     required this.id,
+    this.idInvestor = 0,
     required this.idPenanggungJawab,
     required this.namaLahan,
     required this.alamat,
@@ -54,7 +58,8 @@ class Lahan {
     KondisiLingkungan? kondisi,
   }) {
     return Lahan(
-      id: json['Id'] as int,
+      id: (json['IdLahan'] ?? json['Id']) as int,
+      idInvestor: (json['IdInvestor'] ?? 0) as int,
       idPenanggungJawab: (json['IdPenanggungJawab'] ?? 0) as int,
       namaLahan: (json['NamaLahan'] ?? '-') as String,
       alamat: (json['Alamat'] ?? '-') as String,
@@ -70,9 +75,9 @@ class Lahan {
     );
   }
 
-  String get nilaiLahanTampil => 'Rp. ${_ribuan(nilaiLahan)}';
+  String get nilaiLahanTampil => 'Rp. ${ribuan(nilaiLahan)}';
 
-  String get luasLahanTampil => '${_ribuan(luasLahan)} m²';
+  String get luasLahanTampil => '${ribuan(luasLahan)} m²';
 
   String get koordinatTampil {
     final bagian = koordinat.split(',').map((e) => e.trim()).toList();
@@ -84,7 +89,7 @@ class Lahan {
     return koordinat.isEmpty ? '-' : koordinat;
   }
 
-  static String _ribuan(double angka) {
+  static String ribuan(double angka) {
     final bulat = angka.round().toString();
     final buffer = StringBuffer();
     for (var i = 0; i < bulat.length; i++) {

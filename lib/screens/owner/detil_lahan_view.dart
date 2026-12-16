@@ -3,9 +3,13 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:saa_asset_management_frontend/core/theme.dart';
+import 'package:saa_asset_management_frontend/models/informasi_investasi.dart';
 import 'package:saa_asset_management_frontend/models/kondisi_lingkungan.dart';
 import 'package:saa_asset_management_frontend/models/lahan.dart';
-import 'package:saa_asset_management_frontend/screens/inventaris_lahan_view.dart';
+import 'package:saa_asset_management_frontend/models/progress_tracking.dart';
+import 'package:saa_asset_management_frontend/screens/owner/inventaris_lahan_view.dart';
+import 'package:saa_asset_management_frontend/services/investasi_service.dart';
+import 'package:saa_asset_management_frontend/services/progress_service.dart';
 
 class DetilLahanView extends StatelessWidget {
   final Lahan? lahan;
@@ -178,7 +182,6 @@ class DetilLahanView extends StatelessWidget {
     );
   }
 
-  /// Angka kondisi lingkungan, atau "-" kalau lahan belum punya data.
   String _angka(double? nilai) => nilai == null ? '-' : KondisiLingkungan.formatAngka(nilai);
 
   Widget _buildStatCard(String iconPath, String title, String value, String unit) {
@@ -215,7 +218,7 @@ class DetilLahanView extends StatelessWidget {
 
   Widget _buildActionCard(String iconPath, String title, {VoidCallback? onTap}) {
     return InkWell(
-      onTap: onTap, // Menjalankan fungsi saat diklik
+      onTap: onTap, 
       borderRadius: BorderRadius.circular(12),
       child: Container(
         width: double.infinity,
@@ -277,6 +280,12 @@ class DetilLahanView extends StatelessWidget {
   }
 
   void _showInvestasiModal(BuildContext context) {
+    final lahanTerpilih = lahan;
+    if (lahanTerpilih == null) return;
+
+    // dibuat sekali di sini supaya data tidak diambil ulang setiap modal dibangun ulang
+    final futureInvestasi = InvestasiService.fetchInformasi(lahanTerpilih);
+
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.4), 
@@ -286,18 +295,14 @@ class DetilLahanView extends StatelessWidget {
           child: Dialog(
             backgroundColor: Colors.transparent, 
             elevation: 0,
-            child: _buildInvestasiModalContent(context),
+            child: _buildInvestasiModalContent(context, futureInvestasi),
           ),
         );
       },
     );
   }
 
-  Widget _buildInvestasiModalContent(BuildContext context) {
-    const status = 'Didanai';
-    const investor = 'PT. Agro Nusantara';
-    const nominal = 'Rp. 1.500.000.000';
-    const dokumen = 'MoU_Lahan_Sumbermulyo.pdf';
+  Widget _buildInvestasiModalContent(BuildContext context, Future<InformasiInvestasi> futureInvestasi) {
 
     return Container(
       width: 450, 
@@ -328,17 +333,32 @@ class DetilLahanView extends StatelessWidget {
           
           const SizedBox(height: 32),
           
-          Table(
+          FutureBuilder<InformasiInvestasi>(
+            future: futureInvestasi,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
+              }
+              if (snapshot.hasError) {
+                return Text(
+                  'Gagal memuat informasi investasi\n${snapshot.error}',
+                  style: AppTextStyles.body.copyWith(fontSize: 12),
+                );
+              }
+              final info = snapshot.data!;
+              return Table(
             columnWidths: const {
               0: FixedColumnWidth(170), 
               1: FlexColumnWidth(),
             },
             children: [
-              _buildTableRow('Status Pendanaan', status),
-              _buildTableRow('Nama Investor', investor),
-              _buildTableRow('Nominal Investasi Masuk', nominal),
-              _buildTableRow('Dokumen Kontrak', dokumen),
+              _buildTableRow('Status Pendanaan', info.status),
+              _buildTableRow('Nama Investor', info.namaInvestor),
+              _buildTableRow('Nominal Investasi Masuk', info.nominalTampil),
+              _buildTableRow('Dokumen Kontrak', info.dokumen),
             ],
+          );
+            },
           ),
         ],
       ),
@@ -346,6 +366,9 @@ class DetilLahanView extends StatelessWidget {
   }
 
   void _showProgressModal(BuildContext context) {
+    final lahanTerpilih = lahan;
+    if (lahanTerpilih == null) return;
+
     showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.4), 
@@ -355,7 +378,7 @@ class DetilLahanView extends StatelessWidget {
           child: Dialog(
             backgroundColor: Colors.transparent, 
             elevation: 0,
-            child: const ProgressTrackingModal(),
+            child: ProgressTrackingModal(lahan: lahanTerpilih),
           ),
         );
       },
@@ -466,40 +489,55 @@ class _KomoditasCardState extends State<_KomoditasCard> {
 }
 
 class ProgressTrackingModal extends StatefulWidget {
-  const ProgressTrackingModal({super.key});
+  final Lahan lahan;
+
+  const ProgressTrackingModal({super.key, required this.lahan});
 
   @override
   State<ProgressTrackingModal> createState() => _ProgressTrackingModalState();
 }
 
 class _ProgressTrackingModalState extends State<ProgressTrackingModal> {
+  late Future<List<BlokProgress>> _futureProgress;
   int _selectedBlokIndex = 0;
-  List<String> _blokList = [];
+  int _selectedPeriodeIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    _futureProgress = ProgressService.fetchProgress(widget.lahan);
+  }
 
-    _blokList = ['Blok A', 'Blok B'];
+  void _muatUlang() {
+    setState(() {
+      _selectedBlokIndex = 0;
+      _selectedPeriodeIndex = 0;
+      _futureProgress = ProgressService.fetchProgress(widget.lahan);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 450, 
+      width: 450,
       padding: const EdgeInsets.all(32),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
-        mainAxisSize: MainAxisSize.min, 
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Progress Tracking - Sektor Barat Malang', style: AppTextStyles.heading3Bold.copyWith(fontSize: 16)),
+              Expanded(
+                child: Text(
+                  'Progress Tracking - ${widget.lahan.namaLahan}',
+                  style: AppTextStyles.heading3Bold.copyWith(fontSize: 16),
+                ),
+              ),
               InkWell(
                 onTap: () => Navigator.pop(context),
                 child: Icon(Icons.close_rounded, color: Colors.grey.shade600, size: 20),
@@ -507,95 +545,168 @@ class _ProgressTrackingModalState extends State<ProgressTrackingModal> {
             ],
           ),
           const SizedBox(height: 24),
-          
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade400),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(_blokList.length, (index) {
-                  final isActive = _selectedBlokIndex == index;
-                  return InkWell(
-                    onTap: () => setState(() => _selectedBlokIndex = index),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isActive ? AppColors.darkgreen : Colors.transparent,
-                        borderRadius: BorderRadius.horizontal(
-                          left: index == 0 ? const Radius.circular(3) : Radius.zero,
-                          right: index == _blokList.length - 1 ? const Radius.circular(3) : Radius.zero,
-                        ),
-                        border: index != _blokList.length - 1
-                            ? Border(right: BorderSide(color: Colors.grey.shade400))
-                            : null,
-                      ),
-                      child: Text(
-                        _blokList[index],
-                        style: TextStyle(
-                          color: isActive ? Colors.white : Colors.grey.shade600,
-                          fontSize: 13,
-                          fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          
-          Text('Periode', style: AppTextStyles.bodyBold.copyWith(fontSize: 14)),
-          const SizedBox(height: 8),
-          Container(
-            width: 220,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border.all(color: Colors.grey.shade400),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('12 Okt 2026 - Sekarang (Aktif)', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-                Icon(Icons.keyboard_arrow_down, color: Colors.grey.shade600, size: 16),
-              ],
-            ),
-          ),
-          const SizedBox(height: 48),
 
-          _buildTimelineBar(),
-          const SizedBox(height: 16),
+          FutureBuilder<List<BlokProgress>>(
+            future: _futureProgress,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()));
+              }
+
+              if (snapshot.hasError) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Gagal memuat progress tracking', style: AppTextStyles.bodyBold),
+                    const SizedBox(height: 8),
+                    Text('${snapshot.error}', style: AppTextStyles.body.copyWith(fontSize: 12)),
+                    const SizedBox(height: 16),
+                    ElevatedButton(onPressed: _muatUlang, child: const Text('Coba lagi')),
+                  ],
+                );
+              }
+
+              final daftarBlok = snapshot.data ?? [];
+              if (daftarBlok.isEmpty) {
+                return Text('Belum ada blok lahan di lahan ini', style: AppTextStyles.body);
+              }
+
+              return _buildIsi(daftarBlok);
+            },
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildTimelineBar() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildIsi(List<BlokProgress> daftarBlok) {
+    final blok = daftarBlok[_selectedBlokIndex];
+    final periode = blok.periode;
+    final periodeTerpilih = periode.isEmpty ? null : periode[_selectedPeriodeIndex];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildTimelineStep('Persiapan', true, isFirst: true),
-        _buildTimelineConnector(true),
-        _buildTimelineStep('Tanam', true),
-        _buildTimelineConnector(true),
-        _buildTimelineStep('Perawatan', true, isActive: true), 
-        _buildTimelineConnector(false),
-        _buildTimelineStep('Panen', false, isLast: true),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade400),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(daftarBlok.length, (index) {
+                final isActive = _selectedBlokIndex == index;
+                return InkWell(
+                  onTap: () => setState(() {
+                    _selectedBlokIndex = index;
+                    _selectedPeriodeIndex = 0;
+                  }),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: isActive ? AppColors.darkgreen : Colors.transparent,
+                      borderRadius: BorderRadius.horizontal(
+                        left: index == 0 ? const Radius.circular(3) : Radius.zero,
+                        right: index == daftarBlok.length - 1 ? const Radius.circular(3) : Radius.zero,
+                      ),
+                      border: index != daftarBlok.length - 1
+                          ? Border(right: BorderSide(color: Colors.grey.shade400))
+                          : null,
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          daftarBlok[index].namaBlok,
+                          style: TextStyle(
+                            color: isActive ? Colors.white : Colors.grey.shade600,
+                            fontSize: 13,
+                            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+                          ),
+                        ),
+                        if (daftarBlok[index].komoditas != '-')
+                          Text(
+                            daftarBlok[index].komoditas,
+                            style: TextStyle(
+                              color: isActive ? Colors.white70 : Colors.grey.shade500,
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        Text('Periode', style: AppTextStyles.bodyBold.copyWith(fontSize: 14)),
+        const SizedBox(height: 8),
+        Container(
+          width: 260,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: Colors.grey.shade400),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: periode.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text('Belum ada siklus tanam', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                )
+              : DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: _selectedPeriodeIndex,
+                    isExpanded: true,
+                    icon: Icon(Icons.keyboard_arrow_down, color: Colors.grey.shade600, size: 16),
+                    style: TextStyle(color: Colors.grey.shade800, fontSize: 12),
+                    items: List.generate(
+                      periode.length,
+                      (i) => DropdownMenuItem(value: i, child: Text(periode[i].label)),
+                    ),
+                    onChanged: (i) => setState(() => _selectedPeriodeIndex = i ?? 0),
+                  ),
+                ),
+        ),
+        const SizedBox(height: 48),
+
+        _buildTimelineBar(periodeTerpilih?.tahap ?? List.filled(PeriodeTanam.labelTahap.length, StatusTahap.belum)),
+        const SizedBox(height: 16),
       ],
     );
   }
 
-  Widget _buildTimelineStep(String label, bool isCompleted, {bool isActive = false, bool isFirst = false, bool isLast = false}) {
-    Color dotColor = Colors.grey.shade400; 
-    if (isActive) dotColor = const Color(0xFFC0CA33); 
-    else if (isCompleted) dotColor = AppColors.darkgreen; 
+  Widget _buildTimelineBar(List<StatusTahap> tahap) {
+    final children = <Widget>[];
+    for (var i = 0; i < PeriodeTanam.labelTahap.length; i++) {
+      if (i > 0) {
+        // garis ke tahap ini penuh kalau tahap tersebut sudah tercapai
+        children.add(_buildTimelineConnector(tahap[i] != StatusTahap.belum));
+      }
+      children.add(_buildTimelineStep(PeriodeTanam.labelTahap[i], tahap[i]));
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: children,
+    );
+  }
+
+  Widget _buildTimelineStep(String label, StatusTahap status) {
+    final Color dotColor;
+    switch (status) {
+      case StatusTahap.aktif:
+        dotColor = const Color(0xFFC0CA33);
+      case StatusTahap.selesai:
+        dotColor = AppColors.darkgreen;
+      case StatusTahap.belum:
+        dotColor = Colors.grey.shade400;
+    }
 
     return Column(
       children: [
@@ -604,7 +715,13 @@ class _ProgressTrackingModalState extends State<ProgressTrackingModal> {
           decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
         ),
         const SizedBox(height: 8),
-        Text(label, style: AppTextStyles.body.copyWith(fontSize: 13, color: isCompleted || isActive ? AppColors.darkgreen : Colors.grey.shade700)),
+        Text(
+          label,
+          style: AppTextStyles.body.copyWith(
+            fontSize: 13,
+            color: status == StatusTahap.belum ? Colors.grey.shade700 : AppColors.darkgreen,
+          ),
+        ),
       ],
     );
   }
